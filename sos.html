@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SOS Trigger | User App</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.js"></script>
+</head>
+<body class="mobile-simulator-body">
+    <div class="mobile-frame">
+        <div class="app-header">
+            <h2>Safety App</h2>
+            <div class="user-profile">JD</div>
+        </div>
+
+        <div class="trigger-container">
+            <p class="instruction">In case of emergency, tap to dispatch an ambulance instantly.</p>
+            
+            <button id="sos-btn" class="sos-button">
+                <span>SOS</span>
+                <div class="ripple"></div>
+            </button>
+            <p id="status-text" class="status-silent">Ready...</p>
+        </div>
+
+        <div class="medical-preview glass-card">
+            <h3>Your Attached Medical ID</h3>
+            <ul>
+                <li>Blood Type: O-</li>
+                <li>Allergies: Penicillin, Peanuts</li>
+            </ul>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+        const btn = document.getElementById('sos-btn');
+        const statusText = document.getElementById('status-text');
+
+        // Mock User Data Payload (This forms the "Pre-Arrival Triage File")
+        const payload = {
+            name: "Jane Doe",
+            lat: 40.745610, // Mock incident location
+            lng: -73.940242,
+            medical_profile: {
+                blood_type: "O-",
+                allergies: ["Penicillin", "Peanuts"]
+            },
+            triage_notes: "Automated trigger via Accelerometer Crash Detection. Suspected trauma."
+        };
+
+        btn.addEventListener('click', () => {
+            btn.classList.add('active');
+            statusText.innerText = "Calling nearest ambulance & sending alert message...";
+            statusText.style.color = "#ff4757";
+            
+            // Send to backend Node/Flask server
+            socket.emit('trigger_sos', payload);
+
+            setTimeout(() => {
+                statusText.innerText = "Ambulance Dispatched! ETA: 8 minutes.";
+                statusText.style.color = "#2ed573";
+                btn.style.boxShadow = "0 0 30px #2ed573";
+                btn.style.background = "#2ed573";
+            }, 1000);
+        });
+    </script>
+</body>
+</html>

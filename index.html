@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hospital Dashboard | Smart Emergency System</title>
+    <!-- Modern Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="/static/style.css">
+    <!-- Socket.IO -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.js"></script>
+</head>
+<body class="dashboard-body">
+    <nav class="glass-header">
+        <div class="logo">
+            <span class="pulse-dot"></span>
+            <h1>Hospital<span>Command</span></h1>
+        </div>
+        <div class="header-stats">
+            <div class="stat-badge">Active Units: 1</div>
+            <div class="stat-badge alert">Incoming: <span id="incoming-count">0</span></div>
+        </div>
+    </nav>
+
+    <main class="dashboard-grid">
+        <section class="side-panel glass-panel">
+            <h2>Pre-Arrival Triage Files</h2>
+            <div id="triage-list" class="triage-list">
+                <div class="empty-state">No incoming emergencies. Wait for SOS trigger.</div>
+                <!-- Dynamic Triage Cards will appear here -->
+            </div>
+        </section>
+
+        <section class="map-panel glass-panel">
+            <div id="map"></div>
+        </section>
+    </main>
+
+    <!-- Pass Hospital Data as pure JSON to satisfy JS linters -->
+    <script id="hospital-data" type="application/json">
+        {{ hospitals | tojson | safe }}
+    </script>
+    
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // Init Map
+        const map = L.map('map').setView([40.740610, -73.945242], 13);
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; OpenStreetMap &copy; CARTO',
+            subdomains: 'abcd',
+            maxZoom: 20
+        }).addTo(map);
+
+        // Markers
+        const hospitalIcon = L.icon({
+            iconUrl: 'https://cdn-icons-png.flaticon.com/512/2966/2966327.png',
+            iconSize: [35, 35]
+        });
+        
+        const ambulanceIcon = L.icon({
+            iconUrl: 'https://cdn-icons-png.flaticon.com/512/9312/9312386.png',
+            iconSize: [40, 40],
+            className: 'ambulance-marker'
+        });
+
+        // Add Mock Hospitals to Map completely error-free!
+        const hospitalDataText = document.getElementById('hospital-data').textContent;
+        const hospitalArray = JSON.parse(hospitalDataText);
+        
+        hospitalArray.forEach(hospital => {
+            L.marker([hospital.lat, hospital.lng], {icon: hospitalIcon})
+                .addTo(map)
+                .bindPopup(`<b>${hospital.name}</b><br>Beds: ${hospital.beds}`);
+        });
+
+        let ambulanceMarker = null;
+
+        // WebSocket Logic
+        const socket = io();
+        let incomingCount = 0;
+
+        socket.on('connect', () => {
+            console.log("Connected to command center.");
+        });
+
+        socket.on('new_emergency', (data) => {
+            console.log("New Emergency:", data);
+            incomingCount++;
+            document.getElementById('incoming-count').innerText = incomingCount;
+            
+            // Remove empty state
+            const emptyState = document.querySelector('.empty-state');
+            if(emptyState) emptyState.remove();
+
+            // Create Triage Card
+            const triageList = document.getElementById('triage-list');
+            const card = document.createElement('div');
+            card.className = 'triage-card slide-in';
+            card.innerHTML = `
+                <div class="triage-header">
+                    <span class="eta">ETA: ~8 mins</span>
+                    <span class="status pulse-text">Ambulance En Route</span>
+                </div>
+                <h3>Patient: ${data.patient.name}</h3>
+                <div class="triage-details">
+                    <p><strong>Blood Type:</strong> ${data.patient.medical_profile.blood_type}</p>
+                    <p><strong>Allergies:</strong> ${data.patient.medical_profile.allergies.join(', ')}</p>
+                    <p class="critical-note"><strong>Notes:</strong> ${data.patient.triage_notes}</p>
+                </div>
+            `;
+            triageList.prepend(card);
+
+            // Add Initial Ambulance Marker
+            if(ambulanceMarker) {
+                map.removeLayer(ambulanceMarker);
+            }
+            ambulanceMarker = L.marker([data.ambulance.lat, data.ambulance.lng], {icon: ambulanceIcon}).addTo(map);
+            map.flyTo([data.ambulance.lat, data.ambulance.lng], 15);
+        });
+
+        socket.on('ambulance_moved', (data) => {
+            // Update marker position directly without page refresh
+            if(ambulanceMarker) {
+                ambulanceMarker.setLatLng([data.lat, data.lng]);
+                map.panTo([data.lat, data.lng], {animate: true});
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Driver Unit | Smart Emergency System</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.js"></script>
+    <style>
+        .driver-map-container {
+            display: none; 
+            height: 350px; 
+            border-radius: 12px; 
+            margin-bottom: 15px; 
+            overflow: hidden;
+            border: 2px solid #334155;
+        }
+        #complete-btn {
+            display: none; 
+            width: 100%; 
+            margin-top: 10px; 
+            padding: 15px; 
+            border: none; 
+            border-radius: 12px; 
+            background: var(--primary-blue); 
+            color: white; 
+            font-weight: bold; 
+            cursor: pointer; 
+            font-size: 1.1rem;
+            transition: all 0.3s;
+        }
+        #complete-btn:active { transform: scale(0.98); }
+    </style>
+</head>
+<body class="mobile-simulator-body">
+    <div class="mobile-frame">
+        <div class="app-header">
+            <h2>Unit: NY-991</h2>
+            <div class="user-profile" style="background:var(--primary-blue);">ALS</div>
+        </div>
+
+        <!-- The Dispatch Alert -->
+        <div id="dispatch-alert" class="dispatch-alert">
+            <h3 style="color:white; margin-bottom:0.5rem; font-size:1.5rem;">📞 INCOMING EMERGENCY CALL 📞</h3>
+            <p id="dispatch-details" style="color:#f8fafc; font-weight:600;">Trauma response required.</p>
+            <p style="color:#ffcccc; font-size: 0.9rem; margin-top: 10px;">[Alert Message Attached]</p>
+            <button id="accept-btn" style="margin-top:1rem; padding:12px 25px; border:none; border-radius:30px; background:#2ed573; color:white; font-weight:bold; cursor:pointer; box-shadow: 0 4px 15px rgba(46,213,115,0.4);">Accept Call & Route</button>
+        </div>
+
+        <div id="driver-map" class="driver-map-container"></div>
+        <button id="complete-btn">Mark Task as Completed</button>
+
+        <div class="glass-card" style="margin-top:auto" id="status-card">
+            <h3>Vehicle Status</h3>
+            <p style="color:#2ed573; font-weight:bold;">● Active & Ready</p>
+        </div>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        const socket = io();
+        const dispatchAlert = document.getElementById('dispatch-alert');
+        const acceptBtn = document.getElementById('accept-btn');
+        const completeBtn = document.getElementById('complete-btn');
+        const details = document.getElementById('dispatch-details');
+        const mapElement = document.getElementById('driver-map');
+        const statusCard = document.getElementById('status-card');
+
+        let intervalId = null;
+        let currentLat = 40.730610;
+        let currentLng = -73.935242;
+
+        let driverMap = L.map('driver-map').setView([currentLat, currentLng], 14);
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png').addTo(driverMap);
+        
+        const ambIcon = L.icon({
+            iconUrl: 'https://cdn-icons-png.flaticon.com/512/9312/9312386.png',
+            iconSize: [35, 35]
+        });
+        const targetIcon = L.icon({
+            iconUrl: 'https://cdn-icons-png.flaticon.com/512/2966/2966327.png',
+            iconSize: [30, 30]
+        });
+
+        let selfMarker = L.marker([currentLat, currentLng], {icon: ambIcon}).addTo(driverMap);
+        let incidentMarker = null;
+
+        socket.on('dispatch_ambulance', (data) => {
+            dispatchAlert.classList.add('active');
+            dispatchAlert.style.display = 'block';
+            details.innerText = `Proceed to: ${data.patient.name}`;
+            
+            let targetLat = data.patient.lat;
+            let targetLng = data.patient.lng;
+            
+            let latStep = (targetLat - currentLat) / 40; // 40 steps
+            let lngStep = (targetLng - currentLng) / 40;
+
+            acceptBtn.onclick = () => {
+                dispatchAlert.classList.remove('active');
+                dispatchAlert.style.display = 'none';
+                statusCard.style.display = 'none'; // hide status to make room for map
+                
+                // Show Route map and complete button
+                mapElement.style.display = 'block';
+                completeBtn.style.display = 'block';
+                
+                // Fix Leaflet container size bug because it was initialized while hidden
+                setTimeout(() => { driverMap.invalidateSize(); }, 250);
+
+                if (incidentMarker) driverMap.removeLayer(incidentMarker);
+                incidentMarker = L.marker([targetLat, targetLng], {icon: targetIcon}).addTo(driverMap);
+                driverMap.fitBounds([[currentLat, currentLng], [targetLat, targetLng]], {padding: [30, 30]});
+                
+                // Simulate driving
+                intervalId = setInterval(() => {
+                    currentLat += latStep;
+                    currentLng += lngStep;
+                    
+                    selfMarker.setLatLng([currentLat, currentLng]);
+                    driverMap.panTo([currentLat, currentLng]);
+
+                    socket.emit('ambulance_location_update', {
+                        lat: currentLat,
+                        lng: currentLng
+                    });
+
+                    if(Math.abs(targetLat - currentLat) < 0.0001) {
+                        clearInterval(intervalId);
+                        completeBtn.innerText = "Arrived at Scene - Complete Task";
+                        completeBtn.style.background = "#2ed573";
+                    }
+                }, 500); // Send ping every 0.5 sec
+            };
+        });
+
+        completeBtn.onclick = () => {
+            if (intervalId) clearInterval(intervalId);
+            socket.emit('resolve_emergency', { unit: "NY-991" });
+            
+            // Reset UI
+            completeBtn.innerText = "Mark Task as Completed";
+            completeBtn.style.background = "var(--primary-blue)";
+            completeBtn.style.display = 'none';
+            mapElement.style.display = 'none';
+            statusCard.style.display = 'block';
+            
+            // Revert coords for next demo cycle
+            currentLat = 40.730610;
+            currentLng = -73.935242;
+            selfMarker.setLatLng([currentLat, currentLng]);
+            if(incidentMarker) driverMap.removeLayer(incidentMarker);
+        };
+    </script>
+</body>
+</html>
